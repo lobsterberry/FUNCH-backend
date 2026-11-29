@@ -66,12 +66,12 @@ test('admin login and car management HTTP flow', { skip: !process.env.AUTH_TEST_
     await t.test('anonymous users and members cannot list, add or modify inventory', async () => {
       for (const [actor, status] of [[anonymous, 401], [member, 403]] as const) {
         assert.equal((await actor.request('/api/cars/catalog')).status, status);
-        assert.equal((await actor.request('/api/cars', 'POST', input)).status, status);
+        assert.equal((await actor.request('/api/cars/add', 'POST', input)).status, status);
         assert.equal((await actor.request('/api/cars/missing', 'PATCH', input)).status, status);
       }
     });
     await t.test('create persists rates, multi-category specs, features and maintenance status', async () => {
-      const created = await admin.request('/api/cars', 'POST', input);
+      const created = await admin.request('/api/cars/add', 'POST', input);
       assert.equal(created.status, 201);
       carId = created.data.data.id;
       const saved = await row('SELECT *, categories::text[] AS categories FROM cars WHERE id = $1', [carId]);
@@ -88,11 +88,11 @@ test('admin login and car management HTTP flow', { skip: !process.env.AUTH_TEST_
       assert.equal(unit.year, 2026);
       assert.equal(unit.rentalStatus, 'IDLE');
       assert.equal('bookings' in unit, false);
-      assert.equal((await admin.request('/api/cars', 'POST', input)).status, 409);
+      assert.equal((await admin.request('/api/cars/add', 'POST', input)).status, 409);
     });
     await t.test('invalid rates, fields and country/location combinations cannot be saved', async () => {
       const mixedInput = { ...input, carModelLocationId: 'existing-offer' };
-      assert.equal((await admin.request('/api/cars', 'POST', mixedInput)).status, 400);
+      assert.equal((await admin.request('/api/cars/add', 'POST', mixedInput)).status, 400);
       assert.equal((await admin.request(`/api/cars/${carId}`, 'PATCH', mixedInput)).status, 400);
       for (const change of [{ hourlyRate: -1 }, { dailyRate: 1.001 }, { seats: 0 }, { categories: ['INVALID'] }, { country: 'TH' }, { role: 'ADMIN' }]) {
         assert.equal((await admin.request(`/api/cars/${carId}`, 'PATCH', { ...input, ...change })).status, 400);

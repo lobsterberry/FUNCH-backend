@@ -32,7 +32,7 @@ Auth.js native endpoints ยังใช้ได้ เช่น `/api/auth/pro
 ## จัดการรถยนต์สำหรับ Admin
 
 - `GET /api/cars/catalog` ส่งข้อมูลรุ่นรถ ข้อเสนอรายสาขา และรายการรถรายคันใน `data.units` พร้อมสถานะการเช่า `IDLE`, `RESERVED` หรือ `IN_USE`
-- `POST /api/cars`: สร้างรถ และ `PATCH /api/cars/:id`: บันทึกข้อมูลรถจากแบบฟอร์ม ทั้งสองจุดใช้ JSON และตรวจสิทธิ์ ADMIN พร้อม validation; ทะเบียนซ้ำในประเทศเดียวกันตอบ 409
+- `POST /api/cars/add`: สร้างรถ และ `PATCH /api/cars/:id`: บันทึกข้อมูลรถจากแบบฟอร์ม ทั้งสองจุดใช้ JSON และตรวจสิทธิ์ ADMIN พร้อม validation; ทะเบียนซ้ำในประเทศเดียวกันตอบ 409
 - ฟิลด์แบบฟอร์ม: `brand`, `model`, `year`, `licensePlate`, `country`, `hourlyRate`, `dailyRate`, `seats`, `luggageCapacity`, `transmission`, `transmissionType`, `fuelType`, `steeringSide`, `locationId`, `categories`, `categoryLabel`, `providerName`, `isAvailable`, `featureCodes`, `options` โดย options เป็น array ของ `{code, label, included}`
 - ราคาเป็น THB จำนวนบวก ทศนิยมไม่เกิน 2 ตำแหน่ง; จุดรับรถต้องอยู่ในประเทศที่ระบุ; ไม่ย้ายประเทศ/จุดรับรถขณะมีรายการจองที่ยังไม่สิ้นสุด; การแก้ไขคง description, rating, รูปภาพ และข้อมูลอื่นนอกแบบฟอร์มเดิมไว้
 - การแก้ไขใช้ row lock ร่วมกับการจอง หากข้อมูลรถเปลี่ยนระหว่างสร้างการจองจะตอบ 409 ให้โหลดข้อมูลใหม่; รายการจองเดิมคงราคาและเขตเวลาที่บันทึกไว้
@@ -133,7 +133,7 @@ Cookie: <session cookie จาก login>
 
 - `POST /api/bookings`: สมาชิกใช้ ID จาก session; ไม่ต้องส่ง `userId` และห้ามส่ง ID ของคนอื่น
 - ผู้ที่ยังไม่ login สมัครพร้อมจองได้ด้วย `registerUser: { name, email, password, phoneNumber? }` และข้อมูลการจองเดิม โดยบันทึก user + booking ใน transaction เดียว รหัสผ่าน hash ด้วย scrypt และสมัครเสร็จยังต้อง login เพื่อรับ session
-- `GET /api/bookings`, `PATCH /api/bookings/:id/status` และ `POST /api/cars` ต้องเป็น `ADMIN`
+- `GET /api/bookings`, `PATCH /api/bookings/:id/status` และ `POST /api/cars/add` ต้องเป็น `ADMIN`
 - การอนุมัติใช้ ID แอดมินจาก session โดย body ส่งเฉพาะ `{ status, adminNote? }` ไม่รับ `adminId`
 - บัญชี `isActive=false` และ session version เก่าจะถูกปฏิเสธ และตรวจ role ล่าสุดจากฐานข้อมูลทุกครั้ง
 - การจองรับ `driverName`, `internationalDrivingPermit`, `pickupLocationId`, `dropoffLocationId` เพิ่มเติม จุดรับต้องตรงกับรถ จุดคืนต้องอยู่ในประเทศเดียวกัน และวันรับรถต้องเป็นอนาคต

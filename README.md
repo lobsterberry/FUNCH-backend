@@ -91,7 +91,7 @@ Frontend เรียก backend ผ่าน Next.js API routes ตั้ง `B
 | `GET /api/bookings/mine` | ผู้เข้าสู่ระบบ | ประวัติการจองของบัญชีใน session |
 | `GET /api/bookings`, `PATCH /api/bookings/:id/status` | `ADMIN` | ดูและพิจารณารายการจอง |
 | `GET /api/cars/catalog`, `GET /api/cars/:id/schedule` | `ADMIN` | ดูรถ รุ่น ข้อเสนอ ตารางจอง และประวัติการย้ายรถ |
-| `POST /api/cars`, `PATCH /api/cars/:id`, `POST /api/cars/bulk` | `ADMIN` | เพิ่มหรือแก้ไขรถรายคัน และเพิ่มหลายคันพร้อมกัน |
+| `POST /api/cars/add`, `PATCH /api/cars/:id`, `POST /api/cars/add-bulk` | `ADMIN` | เพิ่มหรือแก้ไขรถรายคัน และเพิ่มหลายคันพร้อมกัน |
 | `POST /api/cars/models`, `PATCH /api/cars/models/:id`, `POST /api/cars/offers`, `PATCH /api/cars/offers/:id` | `ADMIN` | จัดการรุ่นและข้อเสนอรายสาขา |
 | `GET /api/admin/members`, `POST /api/admin/members`, `GET /api/admin/members/:id`, `PATCH /api/admin/members/:id` | `ADMIN` | จัดการสมาชิกและดูประวัติการจอง |
 | `GET /api/admin/reports` | `ADMIN` | สรุปยอดจองและส่งออก CSV |
