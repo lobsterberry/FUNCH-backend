@@ -45,12 +45,15 @@ const carColumns = 'c.*, c.categories::text[] AS categories';
 const modelColumns = 'm.*, m.categories::text[] AS categories';
 
 // Relation objects retain the API's decimal strings and UTC timestamps.
+/** แปลงคอลัมน์วันที่เป็นสตริงรูปแบบ ISO-8601 (UTC) */
 const isoDate = (column: string) => 'to_char(' + column + ', \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\')';
+/** สร้าง JSONB ของข้อมูลแถวพร้อมฟิลด์ createdAt และ updatedAt ในรูปแบบ ISO-8601 */
 function datedJson(alias: "m" | "o" | "c") {
   return "to_jsonb(" + alias + ") || jsonb_build_object(" +
     "'createdAt', " + isoDate(alias + '."createdAt"') + ", 'updatedAt', " +
     isoDate(alias + '."updatedAt"') + ")";
 }
+/** สร้าง JSONB ของ hourlyRate และ dailyRate เป็นสตริงที่ตัดเลขศูนย์ท้ายทศนิยมออก */
 function ratesJson(alias: "o" | "c") {
   return "jsonb_build_object('hourlyRate', trim_scale(" + alias + '."hourlyRate")::text, ' +
     "'dailyRate', trim_scale(" + alias + '."dailyRate")::text)';
@@ -74,24 +77,29 @@ const carLocations = `
 const offerColumns = `o.*, ${datedJson("m")} AS "carModel",
   to_jsonb(branch) || jsonb_build_object('country', to_jsonb(offer_country)) AS location`;
 
+/** ล็อกคลังรถยนต์ทั้งระบบในระดับ transaction เพื่อป้องกัน race condition ตอนจัดสรร/จองรถ */
 export function lockCarInventory(tx: PoolClient) {
   return tx.query("SELECT pg_advisory_xact_lock($1::bigint)", [inventoryLockKey]);
 }
 
+/** ล็อกแถวข้อมูลรถยนต์คันที่ระบุด้วย FOR UPDATE ภายใน transaction */
 export function lockCar(tx: PoolClient, id: string) {
   return tx.query("SELECT id FROM cars WHERE id = $1 FOR UPDATE", [id]);
 }
 
+/** ค้นหาข้อมูลสาขา/สถานที่จาก id */
 export function findLocation(db: Database, id: string) {
   return queryOne<Location>(db, "SELECT * FROM locations WHERE id = $1", [id]);
 }
 
+/** ค้นหาข้อมูลรถยนต์ 1 คัน พร้อมข้อมูลสาขา ประเทศ และ offer (carModelLocation) */
 export function findCar(db: Database, id: string) {
   return queryOne<InventoryCar>(
     db, 'SELECT ' + inventoryColumns + ' FROM cars c ' + carLocations + ' WHERE c.id = $1', [id],
   );
 }
 
+/** ดึงข้อมูลรถยนต์หลายคันตามรายการ ids พร้อมข้อมูลสาขา ประเทศ และ offer */
 export function carsByIds(db: Database, ids: string[]) {
   return queryRows<InventoryCar>(
     db, "SELECT " + inventoryColumns + " FROM cars c " + carLocations +
@@ -99,44 +107,24 @@ export function carsByIds(db: Database, ids: string[]) {
   );
 }
 
-export function publicCar(db: Database, id: string) {
-  return queryOne<CarWithLocation>(
-    db, 'SELECT ' + carColumns + ', to_jsonb(l) AS location, to_jsonb(co) AS "countryInfo"' +
-      ' FROM cars c ' + carLocations + ' WHERE c.id = $1', [id],
-  );
-}
-
-export function listPublicCars(db: Database, filters: {
-  country: string | null; available: boolean | null; category: string | null; locationId: string | null;
-}) {
-  return queryRows<CarWithLocation>(
-    db,
-    'SELECT ' + carColumns + ', to_jsonb(l) AS location, to_jsonb(co) AS "countryInfo"' +
-      ' FROM cars c ' + carLocations + `
-      WHERE ($1::text IS NULL OR c.country = $1)
-        AND ($2::boolean IS NULL OR c."isAvailable" = $2)
-        AND ($3::text IS NULL OR $3 = ANY(c.categories::text[]) OR c."categoryLabel" ILIKE $4)
-        AND ($5::text IS NULL OR c."locationId" = $5)
-      ORDER BY c."isFeatured" DESC, c."recommendationOrder", c."createdAt" DESC`,
-    [filters.country, filters.available, filters.category?.toUpperCase() ?? null,
-      filters.category === null ? null : "%" + filters.category + "%", filters.locationId],
-  );
-}
-
+/** ค้นหาข้อมูลรุ่นรถยนต์ (car_models) จาก id */
 export function findModel(db: Database, id: string) {
   return queryOne<CarModel>(db, "SELECT " + modelColumns + " FROM car_models m WHERE m.id = $1", [id]);
 }
 
+/** ดึงรายการรุ่นรถยนต์ทั้งหมด เรียงตามยี่ห้อและรุ่น */
 export function listModels(db: Database) {
   return queryRows<CarModel>(db, "SELECT " + modelColumns + " FROM car_models m ORDER BY m.brand, m.model");
 }
 
+/** ค้นหาข้อมูล offer (car_model_locations) จาก id พร้อมข้อมูลรุ่นรถ สาขา และประเทศ */
 export function findOffer(db: Database, id: string) {
   return queryOne<FullOffer>(
     db, "SELECT " + offerColumns + " FROM car_model_locations o " + offerRelations + " WHERE o.id = $1", [id],
   );
 }
 
+/** ค้นหา offer ของรุ่นรถ สาขา และผู้ให้บริการที่ระบุ (เลือกเฉพาะที่เปิดใช้งานอยู่เป็นค่าเริ่มต้น) */
 export function branchOffer(
   db: Database,
   modelId: string,
@@ -152,6 +140,7 @@ export function branchOffer(
   );
 }
 
+/** ค้นหา offer ที่เปิดใช้งานอยู่ โดยกรองตามสาขาหรือรหัสประเทศ (ถ้ามี) เรียงตามรถแนะนำ */
 export function searchOffers(db: Database, locationId: string | null, country: string | null) {
   return queryRows<FullOffer>(
     db, "SELECT " + offerColumns + " FROM car_model_locations o " + offerRelations + `
@@ -161,6 +150,7 @@ export function searchOffers(db: Database, locationId: string | null, country: s
   );
 }
 
+/** ดึงรายการ carModelId และ providerName ของ offer ที่เปิดใช้งานอยู่ในสาขาปลายทางที่ระบุ */
 export function destinationOffers(db: Database, locationId: string) {
   return queryRows<Pick<Offer, "carModelId" | "providerName">>(
     db, 'SELECT "carModelId", "providerName" FROM car_model_locations WHERE "locationId" = $1 AND "isActive"',
@@ -168,6 +158,7 @@ export function destinationOffers(db: Database, locationId: string) {
   );
 }
 
+/** ดึงรายการ offer ทั้งหมดสำหรับหน้าแคตตาล็อก พร้อมจำนวนรถยนต์ที่ผูกอยู่กับแต่ละ offer */
 export function catalogOffers(db: Database) {
   return queryRows<FullOffer & { _count: { cars: number } }>(
     db, "SELECT " + offerColumns + `,
@@ -176,6 +167,7 @@ export function catalogOffers(db: Database) {
   );
 }
 
+/** ดึงรายการการจองที่อยู่ในสถานะถูกจอง (reservedStatuses) ของรถยนต์คันที่ระบุ (ยกเว้น excludedId ได้) */
 export function reservations(db: Database, carId: string, excludedId: string | null = null) {
   return queryRows<Reservation>(
     db, `SELECT id, status, "startDateTime", "endDateTime", "pickupLocationId", "dropoffLocationId",
@@ -185,6 +177,7 @@ export function reservations(db: Database, carId: string, excludedId: string | n
   );
 }
 
+/** ตรวจสอบว่ารถยนต์คันที่ระบุมีการจองที่ยังไม่สิ้นสุดอยู่หรือไม่ (กรองเฉพาะที่สิ้นสุดหลัง endAfter ได้) */
 export function hasReservations(db: Database, carId: string, endAfter: Date | null = null) {
   return queryOne<{ id: string }>(
     db, `SELECT id FROM bookings WHERE "carId" = $1 AND status = ANY($2::"BookingStatus"[])
@@ -193,6 +186,7 @@ export function hasReservations(db: Database, carId: string, endAfter: Date | nu
   );
 }
 
+/** ดึงรายการรถยนต์ในคลังทั้งหมด (หรือเฉพาะคันที่พร้อมใช้งาน) พร้อมแนบรายการการจองของแต่ละคัน */
 export async function listInventory(db: Database, availableOnly = false) {
   const cars = await queryRows<InventoryCar>(
     db, "SELECT " + inventoryColumns + " FROM cars c " + carLocations + `
@@ -215,6 +209,7 @@ export async function listInventory(db: Database, availableOnly = false) {
   return cars.map((car) => ({ ...car, bookings: byCar.get(car.id) ?? [] }));
 }
 
+/** ค้นหารถยนต์ที่พร้อมใช้งานในประเทศเดียวกับ offer และมีรุ่นรถกับผู้ให้บริการตรงกัน เพื่อนำไปจัดสรรให้การจอง */
 export function candidateCars(db: Database, offer: FullOffer) {
   return queryRows<InventoryCar>(
     db, "SELECT " + inventoryColumns + " FROM cars c " + carLocations + `
@@ -225,6 +220,7 @@ export function candidateCars(db: Database, offer: FullOffer) {
   );
 }
 
+/** ผูกรถยนต์ข้อมูลเดิม (legacy) ที่ยังไม่มี offer เข้ากับ car_models และ car_model_locations (ค้นหาของเดิมหรือสร้างใหม่) */
 export async function attachLegacyCar(db: Database, car: Car, imageUrl: string | null = null) {
   if (!car.locationId) return;
   const specification = { ...modelData(car), imageUrl };
@@ -248,6 +244,7 @@ export async function attachLegacyCar(db: Database, car: Car, imageUrl: string |
   await updateRows(db, "cars", { carModelLocationId: offerId }, { id: car.id });
 }
 
+/** ดึงตารางเวลาของรถยนต์ 1 คัน ประกอบด้วยข้อมูลรถ ประวัติการเคลื่อนย้าย (movements) และรายการจองทั้งหมด */
 export async function carSchedule(db: Database, id: string) {
   const car = await queryOne<Car & { location: Location | null }>(
     db, "SELECT " + carColumns + ', to_jsonb(l) AS location FROM cars c' +

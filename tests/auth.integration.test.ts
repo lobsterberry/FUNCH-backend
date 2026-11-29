@@ -105,7 +105,7 @@ test('Auth.js HTTP flow with PostgreSQL', { skip: !process.env.AUTH_TEST_DATABAS
     });
     await t.test('members cannot access admin routes or impersonate another member', async () => {
       assert.equal((await member.request('/api/bookings')).response.status, 403);
-      assert.equal((await member.request('/api/cars', 'POST', {})).response.status, 403);
+      assert.equal((await member.request('/api/cars/add', 'POST', {})).response.status, 403);
       assert.equal((await member.request('/api/bookings/fake/status', 'PATCH', { status: 'APPROVED' })).response.status, 403);
       const input = { carId: 'fake', userId: 'another-user', startDateTime: '2026-12-01T10:00:00Z', endDateTime: '2026-12-01T12:00:00Z' };
       assert.equal((await member.request('/api/bookings', 'POST', input)).response.status, 403);

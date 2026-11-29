@@ -63,7 +63,7 @@ test('model inventory, allocation and one-way schedules work through HTTP', { sk
         if (location.id === a.id) offerA = result.body.data; else offerB = result.body.data;
       }
       for (const [index, offer, active] of [[0, offerA, true], [1, offerA, true], [2, offerA, false], [3, offerB, true]] as const) {
-        const createdCar = await request('/api/cars', 'POST', { carModelLocationId: offer.id,
+        const createdCar = await request('/api/cars/add', 'POST', { carModelLocationId: offer.id,
           licensePlate: `${run}-${index}`, year: 2026, isAvailable: active });
         assert.equal(createdCar.status, 201); carIds.push(createdCar.body.data.id);
       }
@@ -142,8 +142,8 @@ test('model inventory, allocation and one-way schedules work through HTTP', { sk
       assert.equal(await count('SELECT count(*) AS count FROM car_movements WHERE "carId" = $1', [moved.id]), 2);
       const stale = await request('/api/bookings', 'POST', { carModelLocationId: offerA.id, ...range(30), quotedTotal: 1 });
       assert.equal(stale.status, 409); assert.equal(stale.body.message, 'PRICE_CHANGED');
-      assert.equal((await request('/api/cars', 'POST', { ...body, licensePlate: `wrong-year-${run}`, year: 2025 })).status, 400);
-      assert.equal((await request('/api/cars', 'POST', body)).status, 409);
+      assert.equal((await request('/api/cars/add', 'POST', { ...body, licensePlate: `wrong-year-${run}`, year: 2025 })).status, 400);
+      assert.equal((await request('/api/cars/add', 'POST', body)).status, 409);
       const closed = await request(`/api/cars/offers/${offerB.id}`, 'PATCH', { carModelId: modelId, locationId: b.id,
         providerName: run, hourlyRate: 100, dailyRate: 1500, isActive: false, turnaroundMinutes: 60 });
       assert.equal(closed.status, 200);
@@ -155,8 +155,8 @@ test('model inventory, allocation and one-way schedules work through HTTP', { sk
       const baseline = before.body.data.locationInventory.find((row: any) => row.locationId === a.id).totalCars;
       const body = { carModelLocationId: offerA.id, year: 2026, isAvailable: true,
         licensePlates: [1, 2, 3].map((unit) => `bulk-${run}-${unit}`) };
-      assert.equal((await request('/api/cars/bulk', 'POST', body, false)).status, 401);
-      const batch = await request('/api/cars/bulk', 'POST', body);
+      assert.equal((await request('/api/cars/add-bulk', 'POST', body, false)).status, 401);
+      const batch = await request('/api/cars/add-bulk', 'POST', body);
       assert.equal(batch.status, 201); assert.equal(batch.body.count, 3);
       assert.deepEqual(batch.body.data.map((row: any) => row.licensePlate), body.licensePlates);
       for (const car of batch.body.data) { assert.equal(car.locationId, a.id); assert.equal(car.carModelId, modelId); carIds.push(car.id); }
@@ -166,12 +166,12 @@ test('model inventory, allocation and one-way schedules work through HTTP', { sk
       assert.equal(catalog.locationInventory.find((row: any) => row.locationId === a.id).totalCars, baseline + 3);
       assert.equal(catalog.offers.find((row: any) => row.id === offerA.id).inventoryCount, 6);
       const countBefore = await count('SELECT count(*) AS count FROM cars WHERE "carModelLocationId" IN (SELECT id FROM car_model_locations WHERE "carModelId" = $1)', [modelId]);
-      assert.equal((await request('/api/cars/bulk', 'POST', { ...body, licensePlates: [`new-${run}`, body.licensePlates[0]] })).status, 409);
+      assert.equal((await request('/api/cars/add-bulk', 'POST', { ...body, licensePlates: [`new-${run}`, body.licensePlates[0]] })).status, 409);
       assert.equal(await count('SELECT count(*) AS count FROM cars WHERE "licensePlate" = $1', [`new-${run}`]), 0);
-      assert.equal((await request('/api/cars/bulk', 'POST', { ...body, licensePlates: [' repeat ', 'repeat'] })).status, 400);
-      assert.equal((await request('/api/cars/bulk', 'POST', { ...body, licensePlates: [] })).status, 400);
-      assert.equal((await request('/api/cars/bulk', 'POST', { ...body, licensePlates: Array.from({ length: 101 }, (_, i) => `too-many-${i}`) })).status, 400);
-      assert.equal((await request('/api/cars/bulk', 'POST', { ...body, year: 2025 })).status, 400);
+      assert.equal((await request('/api/cars/add-bulk', 'POST', { ...body, licensePlates: [' repeat ', 'repeat'] })).status, 400);
+      assert.equal((await request('/api/cars/add-bulk', 'POST', { ...body, licensePlates: [] })).status, 400);
+      assert.equal((await request('/api/cars/add-bulk', 'POST', { ...body, licensePlates: Array.from({ length: 101 }, (_, i) => `too-many-${i}`) })).status, 400);
+      assert.equal((await request('/api/cars/add-bulk', 'POST', { ...body, year: 2025 })).status, 400);
       assert.equal(await count('SELECT count(*) AS count FROM cars WHERE "carModelLocationId" IN (SELECT id FROM car_model_locations WHERE "carModelId" = $1)', [modelId]), countBefore);
       assert.equal((await search(a.id, range(40)))[0].availableCount, 4);
       const reservations = await Promise.all(Array.from({ length: 5 }, () => request('/api/bookings', 'POST', { carModelLocationId: offerA.id, ...range(40) })));
@@ -181,7 +181,7 @@ test('model inventory, allocation and one-way schedules work through HTTP', { sk
     await t.test('V2 metadata, preparation status, transfer rules and catalog state persist through HTTP', async () => {
       const body = { carModelLocationId: offerA.id, year: 2026, licensePlate: `v2-${run}`, isAvailable: true,
         operationalStatus: 'AVAILABLE', exteriorColor: 'Pearl White', odometerKm: 12500, vin: `CHASSIS-${run}` };
-      const created = await request('/api/cars', 'POST', body);
+      const created = await request('/api/cars/add', 'POST', body);
       assert.equal(created.status, 201);
       const id = created.body.data.id; carIds.push(id);
       assert.equal(created.body.data.exteriorColor, 'Pearl White');
@@ -193,7 +193,7 @@ test('model inventory, allocation and one-way schedules work through HTTP', { sk
       await execute(`UPDATE cars SET "locationId" = $2, "availableFrom" = $3, "updatedAt" = clock_timestamp() AT TIME ZONE 'UTC' WHERE "id" = $1`, [id, a.id, null]);
       assert.equal((await request(`/api/cars/${id}`, 'PATCH', { ...body, odometerKm: -1 })).status, 400);
       assert.equal((await request(`/api/cars/${id}`, 'PATCH', { ...body, operationalStatus: 'MAINTENANCE' })).status, 400);
-      assert.equal((await request('/api/cars/bulk', 'POST', { carModelLocationId: offerA.id, year: 2026,
+      assert.equal((await request('/api/cars/add-bulk', 'POST', { carModelLocationId: offerA.id, year: 2026,
         licensePlates: [`vin-bulk-${run}`], isAvailable: true, vin: 'shared-vin' })).status, 400);
       const before = (await search(a.id, range(65)))[0].availableCount;
       assert.equal((await request(`/api/cars/${id}`, 'PATCH', { ...body, isAvailable: false, operationalStatus: 'CLEANING' })).status, 200);
